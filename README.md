@@ -19,45 +19,85 @@ AikoPanel-V1-V3-Merged/
 
 ## 2. Kiến trúc 2 service tách biệt trên VPS
 
-| Thành phần | Web mới (AikoPanel v3 - DVS Team) | Web cũ (AikoPanel v1) |
+| Thành phần | Web mới (AikoPanel v3) | Web cũ (AikoPanel v1) |
 |---|---|---|
 | Phiên bản core | `AikoServer v3.x` | `Aiko-Server` bản mới nhất (fallback `v1.9.1`) |
 | Thư mục binary | `/usr/local/Aiko-Server/` | `/usr/local/Aiko-Server-v1/` |
 | File cấu hình | `/etc/Aiko-Server/aiko.yml` | `/etc/Aiko-Server-v1/aiko.yml` |
-| Chứng chỉ SSL | Theo cấu hình mặc định của v3 | `/etc/Aiko-Server-v1/cert/` |
+| Chứng chỉ SSL | `/etc/Aiko-Server/cert/` | `/etc/Aiko-Server-v1/cert/` |
 | Systemd service | `Aiko-Server.service` | `Aiko-Server-v1.service` |
 | Lệnh quản lý | `aiko-server` (hoặc `Aiko-Server`) | `aiko-server-v1` |
 
 ---
 
-## 3. Cài đặt trên VPS (chọn 1 trong 2 cách)
+## 3. Cài đặt trên VPS (tự điền Node ID, giao thức & chạy Cert luôn)
 
 Đăng nhập quyền `root` (`sudo -i`) trước khi chạy.
 
-### Cách 1: Chạy 1 dòng qua `curl` (lấy `v3/dvsteam.zip` trực tiếp từ chính repo này qua `REPO_RAW_BASE`)
+### Cách 1: Chạy 1 dòng tự động 100% (điền sẵn Node ID + giao thức + tự cấp Cert)
 
+Ví dụ cấu hình chuẩn: **Web mới v3 chạy port `443` (Trojan + tự tạo Cert)** và **Web cũ v1 chạy port `80` (VMess, không TLS)**:
+
+#### Kiểu dùng tham số dòng lệnh (`--flag`) — gọn nhất:
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main/install.sh) all \
+  --repo-raw-base "https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main" \
+  --v3-host "webmoi.com" --v3-key "API_KEY_WEB_MOI" --v3-node 1 --v3-type trojan --v3-cert-mode file --v3-cert-domain "node1.webmoi.com" \
+  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none
+```
+
+#### Hoặc kiểu dùng biến môi trường (`export`):
 ```bash
 export REPO_RAW_BASE="https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main" \
-       DVSapiHost="domain-web-moi.com" \
+       DVSapiHost="webmoi.com" \
        DVSapiKey="API_KEY_WEB_MOI" \
-       V1_API_HOST="https://domain-web-cu.com" \
-       V1_API_KEY="API_KEY_WEB_CU" && \
+       V3_NODE_ID="1" \
+       V3_NODE_TYPE="trojan" \
+       V3_CERT_MODE="file" \
+       V3_CERT_DOMAIN="node1.webmoi.com" \
+       V1_API_HOST="https://webcu.com" \
+       V1_API_KEY="API_KEY_WEB_CU" \
+       V1_NODE_ID="2" \
+       V1_NODE_TYPE="vmess" \
+       V1_CERT_MODE="none" && \
 bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main/install.sh) all
 ```
-*(Nếu không truyền `REPO_RAW_BASE`, script vẫn tự fallback tải `dvsteam.zip` từ repo gốc `dvsteam/Server-AikoPanel`. Bỏ chữ `all` để mở menu chọn tương tác, hoặc dùng `v3` / `v1` / `config-v1` / `status` / `uninstall-v1`.)*
 
-### Cách 2: `git clone` về VPS (100% dùng file `v3/dvsteam.zip` & `v1/aiko-server-v1.sh` đã kéo sẵn trong repo)
+> **Hỗ trợ nhiều Node cùng lúc:** Truyền cách nhau bằng dấu phẩy, ví dụ `--v3-node 1,2 --v3-type trojan,vmess` hoặc `--v1-node 10,11 --v1-type vmess,vless`.
+> **Nếu không truyền `--v3-node` / `V3_NODE_ID`**, script sẽ chạy bộ cài tương tác `dvsteam` từ `v3/dvsteam.zip` (hoặc fallback từ `dvsteam/Server-AikoPanel`).
+
+### Cách 2: `git clone` về VPS (100% dùng file `v3/` & `v1/` đã kéo sẵn trong repo)
 
 ```bash
 git clone https://github.com/dtai52hz/AikoPanel-V1-V3-Merged.git
 cd AikoPanel-V1-V3-Merged
-export DVSapiHost="domain-web-moi.com" \
-       DVSapiKey="API_KEY_WEB_MOI" \
-       V1_API_HOST="https://domain-web-cu.com" \
-       V1_API_KEY="API_KEY_WEB_CU"
-bash install.sh all
+bash install.sh all \
+  --v3-host "webmoi.com" --v3-key "API_KEY_WEB_MOI" --v3-node 1 --v3-type trojan --v3-cert-mode file --v3-cert-domain "node1.webmoi.com" \
+  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none
 ```
-*(Bỏ chữ `all` nếu muốn mở menu chọn từng bước, hoặc dùng `bash v1/xrayr2lands-v1.sh` nếu chỉ muốn cài riêng phần v1 kiểu `xrayr2lands`.)*
+*(Chạy `bash install.sh` không tham số để mở menu chọn từng bước, hoặc `bash v1/xrayr2lands-v1.sh` nếu chỉ muốn cài riêng phần v1 kiểu `xrayr2lands`.)*
+
+### Bảng tham số & biến môi trường hỗ trợ
+
+| Tham số CLI | Biến môi trường | Giá trị hỗ trợ |
+|---|---|---|
+| `--v3-host` | `DVSapiHost` | Domain/URL Web mới v3 (vd: `webmoi.com`) |
+| `--v3-key` | `DVSapiKey` | API Key Web mới v3 |
+| `--v3-node` | `V3_NODE_ID` | Node ID v3 (1 node hoặc nhiều node: `1,2`) |
+| `--v3-type` | `V3_NODE_TYPE` | `0`/`vless`, `1`/`vmess`, `2`/`trojan` *(mặc định)*, `3`/`ss`, `4`/`reality` |
+| `--v3-cert-mode` | `V3_CERT_MODE` | `file` *(mặc định, tự chạy cert)*, `http` (Let's Encrypt HTTP-01), `dns` (Cloudflare DNS-01), `none` |
+| `--v3-cert-domain` | `V3_CERT_DOMAIN` | Tên miền cấp SSL cho v3 (mặc định dùng `DVSapiHost`) |
+| `--v3-cert-expire` | `V3_CERT_EXPIRE` | Số ngày chứng chỉ self-signed v3 (mặc định `3650`) |
+| `--v1-host` | `V1_API_HOST` | URL Web cũ v1 (vd: `https://webcu.com`) |
+| `--v1-key` | `V1_API_KEY` | API Key Web cũ v1 |
+| `--v1-node` | `V1_NODE_ID` | Node ID v1 (1 node hoặc nhiều node: `2,3`) |
+| `--v1-type` | `V1_NODE_TYPE` | `0`/`vless`, `1`/`vmess` *(mặc định)*, `2`/`trojan`, `3`/`ss`, `4`/`ss-plugin` |
+| `--v1-cert-mode` | `V1_CERT_MODE` | `none` *(mặc định cho port 80)*, `file` *(tự tạo cert)*, `http`, `dns` |
+| `--v1-cert-domain` | `V1_CERT_DOMAIN` | Tên miền cấp SSL cho v1 (khi `V1_CERT_MODE != none`) |
+| `--cf-email` | `CF_EMAIL` | Email Cloudflare (chỉ cần khi `CertMode=dns`) |
+| `--cf-key` | `CF_API_KEY` | Cloudflare Global API Key (chỉ cần khi `CertMode=dns`) |
+
+Các lệnh hành động hỗ trợ: `all`, `v3`, `v1`, `config-v3`, `config-v1`, `status`, `uninstall-v1`, `--help`.
 
 ---
 
@@ -65,8 +105,8 @@ bash install.sh all
 
 Vì cả 2 backend cùng chạy trên 1 VPS nên **không được mở trùng cổng** giữa 2 web:
 
-- **Trên Web mới (v3):** Tạo Node chạy cổng **`443`** (VD: Trojan/VLESS/VMess TLS port `443`).
-- **Trên Web cũ (v1):** Tạo Node chạy cổng **`80`** (hoặc `8080`, `2052`, `2082` nếu dùng Cloudflare) và khi script hỏi `CertMode` cho Node v1 thì giữ mặc định **`none`**.
+- **Trên Web mới (v3):** Tạo Node chạy cổng **`443`** (VD: Trojan/VLESS/VMess TLS port `443`, dùng `--v3-cert-mode file` hoặc `dns`/`http`).
+- **Trên Web cũ (v1):** Tạo Node chạy cổng **`80`** (hoặc `8080`, `2052`, `2082` nếu dùng Cloudflare) và dùng `--v1-cert-mode none`.
 
 > Nếu cả 2 web cùng mở trực tiếp port `443` (hoặc cùng port `80`) trên cùng 1 VPS, service chạy sau sẽ báo lỗi `address already in use`.
 
@@ -103,5 +143,5 @@ ss -tulpn | grep Aiko-Server
 
 ## 6. Lưu ý bảo mật
 
-- **Không bao giờ ghi thẳng `DVSapiKey`, `V1_API_KEY`, hoặc `CLOUDFLARE_API_KEY` (`CF_API_KEY`) vào file trong repo public.** Luôn truyền qua biến môi trường `export ...` khi chạy lệnh trên VPS.
+- **Không bao giờ ghi thẳng `DVSapiKey`, `V1_API_KEY`, hoặc `CLOUDFLARE_API_KEY` (`CF_API_KEY`) vào file trong repo public.** Luôn truyền qua biến môi trường `export ...` hoặc tham số khi chạy lệnh trên VPS.
 - Nếu trước đây bạn từng để lộ API Key của Panel hoặc Global API Key của Cloudflare trong các repo public cũ, hãy **đổi ngay các key đó** trong trang quản trị Panel và Cloudflare.
