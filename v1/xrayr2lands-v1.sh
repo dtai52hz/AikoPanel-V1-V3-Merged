@@ -217,8 +217,8 @@ append_node_block() {
       Timeout: 30
       EnableVless: ${enable_vless}
       EnableXTLS: false
-      SpeedLimit: 0
-      DeviceLimit: 0
+      SpeedLimit: ${V1_SPEED_LIMIT:-0}
+      DeviceLimit: ${V1_DEVICE_LIMIT:-0}
       RuleListPath: # ${V1_CONFIG_DIR}/rulelist
     ControllerConfig:
       ListenIP: 0.0.0.0
