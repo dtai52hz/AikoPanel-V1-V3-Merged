@@ -16,6 +16,13 @@ V1_SERVICE_FILE="/etc/systemd/system/${V1_SERVICE}.service"
 V1_CLI_PATH="/usr/bin/aiko-server-v1"
 
 V3_SERVICE="Aiko-Server"
+DVS_FALLBACK_ZIP_URL="https://github.com/dvsteam/Server-AikoPanel/raw/main/dvsteam.zip"
+
+SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
+SCRIPT_DIR=""
+if [[ -f "$SCRIPT_SOURCE" ]]; then
+    SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)"
+fi
 
 [[ $EUID -ne 0 ]] && echo -e "${red}Lỗi:${plain} Script này phải chạy với quyền root! (Hãy chạy: sudo -i)" && exit 1
 
@@ -111,8 +118,32 @@ install_v3_dvs() {
     local work_dir="/tmp/dvs_install_$$"
     mkdir -p "$work_dir"
 
-    echo -e "${cyan}[*] Đang tải dvsteam.zip cho Web mới (${DVSapiHost})...${plain}"
-    if ! wget -q --no-check-certificate -O "${work_dir}/dvsteam.zip" "https://github.com/dvsteam/Server-AikoPanel/raw/main/dvsteam.zip"; then
+    local zip_ready=0
+    if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/v3/dvsteam.zip" ]]; then
+        echo -e "${cyan}[*] Sử dụng v3/dvsteam.zip có sẵn trong repo local cho Web mới (${DVSapiHost})...${plain}"
+        if cp -f "${SCRIPT_DIR}/v3/dvsteam.zip" "${work_dir}/dvsteam.zip"; then
+            zip_ready=1
+        fi
+    fi
+
+    if [[ $zip_ready -eq 0 && -n "${REPO_RAW_BASE:-}" ]]; then
+        local custom_zip_url="${REPO_RAW_BASE%/}/v3/dvsteam.zip"
+        echo -e "${cyan}[*] Đang tải dvsteam.zip từ REPO_RAW_BASE (${custom_zip_url})...${plain}"
+        if wget -q --no-check-certificate -O "${work_dir}/dvsteam.zip" "$custom_zip_url"; then
+            zip_ready=1
+        else
+            echo -e "${yellow}[!] Tải từ REPO_RAW_BASE thất bại, chuyển sang nguồn dự phòng...${plain}"
+        fi
+    fi
+
+    if [[ $zip_ready -eq 0 ]]; then
+        echo -e "${cyan}[*] Đang tải dvsteam.zip từ repo gốc dvsteam/Server-AikoPanel cho Web mới (${DVSapiHost})...${plain}"
+        if wget -q --no-check-certificate -O "${work_dir}/dvsteam.zip" "$DVS_FALLBACK_ZIP_URL"; then
+            zip_ready=1
+        fi
+    fi
+
+    if [[ $zip_ready -eq 0 ]]; then
         echo -e "${red}Tải dvsteam.zip thất bại.${plain}"
         rm -rf "$work_dir"
         return 1
@@ -147,6 +178,20 @@ install_v3_dvs() {
 }
 
 write_v1_cli() {
+    if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/v1/aiko-server-v1.sh" ]]; then
+        cp -f "${SCRIPT_DIR}/v1/aiko-server-v1.sh" "$V1_CLI_PATH"
+        chmod +x "$V1_CLI_PATH"
+        return 0
+    fi
+
+    if [[ -n "${REPO_RAW_BASE:-}" ]]; then
+        local custom_cli_url="${REPO_RAW_BASE%/}/v1/aiko-server-v1.sh"
+        if curl -fsSL "$custom_cli_url" -o "$V1_CLI_PATH" && head -n 1 "$V1_CLI_PATH" | grep -q '^#!/bin/bash'; then
+            chmod +x "$V1_CLI_PATH"
+            return 0
+        fi
+    fi
+
     cat <<'AIKO_V1_CLI_EOF' > "$V1_CLI_PATH"
 #!/bin/bash
 
