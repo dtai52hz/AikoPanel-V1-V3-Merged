@@ -38,19 +38,20 @@ AikoPanel-V1-V3-Merged/
 
 Ví dụ cấu hình chuẩn: **Web mới v3 chạy port `443` (Trojan + tự tạo Cert)** và **Web cũ v1 chạy port `80` (VMess, không TLS)**:
 
-#### Kiểu dùng tham số dòng lệnh (`--flag`) — gọn nhất (có sẵn tối ưu mạng + giới hạn 70 Mbps/user cho v1):
+#### Kiểu dùng tham số dòng lệnh (`--flag`) — gọn nhất (có sẵn tối ưu mạng + chặn quảng cáo):
 ```bash
 bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main/install.sh) all \
   --repo-raw-base "https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main" \
-  --optimize-net \
+  --optimize-net --adblock \
   --v3-host "webmoi.com" --v3-key "API_KEY_WEB_MOI" --v3-node 1 --v3-type trojan --v3-cert-mode file --v3-cert-domain "node1.webmoi.com" \
-  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none --v1-speed-limit 70
+  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none
 ```
 
 #### Hoặc kiểu dùng biến môi trường (`export`):
 ```bash
 export REPO_RAW_BASE="https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main" \
        OPTIMIZE_NET="1" \
+       ENABLE_ADBLOCK="1" \
        DVSapiHost="webmoi.com" \
        DVSapiKey="API_KEY_WEB_MOI" \
        V3_NODE_ID="1" \
@@ -61,13 +62,12 @@ export REPO_RAW_BASE="https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3
        V1_API_KEY="API_KEY_WEB_CU" \
        V1_NODE_ID="2" \
        V1_NODE_TYPE="vmess" \
-       V1_CERT_MODE="none" \
-       V1_SPEED_LIMIT="70" && \
+       V1_CERT_MODE="none" && \
 bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main/install.sh) all
 ```
 
 > **Hỗ trợ nhiều Node cùng lúc:** Truyền cách nhau bằng dấu phẩy, ví dụ `--v3-node 1,2 --v3-type trojan,vmess` hoặc `--v1-node 10,11 --v1-type vmess,vless`.
-> **Giới hạn tốc độ trên Web mới v3:** Đặt **Speed Limit = `70` Mbps** (và `DeviceLimit`) ngay trong trang **Admin Panel v3** theo từng Gói/User, `Aiko-Server` v3 sẽ tự đồng bộ về node.
+> **Quản lý tốc độ & thiết bị linh hoạt theo Admin:** Để mặc định `0` (không truyền `--v1-speed-limit` / `--v1-device-limit`), mọi thay đổi tốc độ và số thiết bị trên trang Admin cả 2 web sẽ tự đồng bộ về node. Chỉ thêm `--v1-speed-limit 70` nếu muốn khóa cứng 1 trần chung cho v1.
 > **Nếu không truyền `--v3-node` / `V3_NODE_ID`**, script sẽ chạy bộ cài tương tác `dvsteam` từ `v3/dvsteam.zip` (hoặc fallback từ `dvsteam/Server-AikoPanel`).
 
 ### Cách 2: `git clone` về VPS (100% dùng file `v3/` & `v1/` đã kéo sẵn trong repo)
@@ -75,17 +75,29 @@ bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merge
 ```bash
 git clone https://github.com/dtai52hz/AikoPanel-V1-V3-Merged.git
 cd AikoPanel-V1-V3-Merged
-bash install.sh all --optimize-net \
+bash install.sh all --optimize-net --adblock \
   --v3-host "webmoi.com" --v3-key "API_KEY_WEB_MOI" --v3-node 1 --v3-type trojan --v3-cert-mode file --v3-cert-domain "node1.webmoi.com" \
-  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none --v1-speed-limit 70
+  --v1-host "https://webcu.com" --v1-key "API_KEY_WEB_CU" --v1-node 2 --v1-type vmess --v1-cert-mode none
 ```
-*(Chạy `bash install.sh` không tham số để mở menu chọn từng bước, `bash install.sh optimize-net` để chỉ tối ưu mạng BBR+FQ, hoặc `bash v1/xrayr2lands-v1.sh` nếu chỉ muốn cài riêng phần v1 kiểu `xrayr2lands`.)*
+*(Chạy `bash install.sh` không tham số để mở menu chọn từng bước, `bash install.sh optimize-net` để chỉ tối ưu mạng BBR+FQ, `bash install.sh adblock` để bật/cập nhật chặn quảng cáo cho VPS đã cài sẵn, hoặc `bash v1/xrayr2lands-v1.sh` nếu chỉ muốn cài riêng phần v1 kiểu `xrayr2lands`.)*
+
+### Bật / Cập nhật chặn quảng cáo trên VPS đã cài sẵn (áp dụng cho cả v3 & v1)
+
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/dtai52hz/AikoPanel-V1-V3-Merged/main/install.sh) adblock
+```
+- Nguồn bộ lọc tự động kéo từ GitHub:
+  - [`Loyalsoldier/v2ray-rules-dat`](https://github.com/Loyalsoldier/v2ray-rules-dat) (`geosite:category-ads-all`: tổng hợp AdGuard DNS, EasyList, Peter Lowe, Dan Pollock, v2fly)
+  - [`bigdargon/hostsVN`](https://github.com/bigdargon/hostsVN) (`option/domain-VN.txt`: mạng quảng cáo Việt Nam như Admicro, Adtima/Zalo Ads, eClick, 24h, Zing...)
+  - Bổ sung domain quảng cáo/tracking an toàn của Google/YouTube Ads, Facebook Audience Network & TikTok Ads (đồng thời tự bật `DisableSniffing: false`, `RouteConfigPath`, `OutboundConfigPath`).
+- **Lưu ý thực tế:** Chặn ở tầng VPN/Xray chặn rất tốt quảng cáo web, banner, pop-up, app/game, mạng quảng cáo VN và tracker YT/FB. Riêng quảng cáo video phát chung luồng `googlevideo.com` của YouTube và bài "Được tài trợ" phát chung luồng `facebook.com` trong app Facebook không thể chặn 100% ở tầng server mà không làm hỏng video/app (cần kết hợp thêm app/extension phía client như uBlock Origin, ReVanced, AdGuard nếu muốn chặn triệt để 100%).
 
 ### Bảng tham số & biến môi trường hỗ trợ
 
 | Tham số CLI | Biến môi trường | Giá trị hỗ trợ |
 |---|---|---|
 | `--optimize-net` | `OPTIMIZE_NET=1` | Tự bật **BBR + FQ** và tinh chỉnh TCP (`sysctl`) chống tụt tốc & giảm ping |
+| `--adblock` | `ENABLE_ADBLOCK=1` | Tự bật chặn quảng cáo (`Loyalsoldier` + `hostsVN` + YT/FB/TikTok ads) cho cả v3 & v1 |
 | `--v3-host` | `DVSapiHost` | Domain/URL Web mới v3 (vd: `webmoi.com`) |
 | `--v3-key` | `DVSapiKey` | API Key Web mới v3 |
 | `--v3-node` | `V3_NODE_ID` | Node ID v3 (1 node hoặc nhiều node: `1,2`) |
@@ -99,13 +111,13 @@ bash install.sh all --optimize-net \
 | `--v1-type` | `V1_NODE_TYPE` | `0`/`vless`, `1`/`vmess` *(mặc định)*, `2`/`trojan`, `3`/`ss`, `4`/`ss-plugin` |
 | `--v1-cert-mode` | `V1_CERT_MODE` | `none` *(mặc định cho port 80)*, `file` *(tự tạo cert)*, `http`, `dns` |
 | `--v1-cert-domain` | `V1_CERT_DOMAIN` | Tên miền cấp SSL cho v1 (khi `V1_CERT_MODE != none`) |
-| `--v1-speed-limit` | `V1_SPEED_LIMIT` | Giới hạn tốc độ cố định mỗi user v1 tính bằng Mbps (vd: `70`, mặc định `0`) |
-| `--v1-device-limit` | `V1_DEVICE_LIMIT` | Giới hạn số thiết bị mỗi user v1 (mặc định `0` = theo Panel) |
+| `--v1-speed-limit` | `V1_SPEED_LIMIT` | Giới hạn tốc độ cố định mỗi user v1 tính bằng Mbps (vd: `70`, mặc định `0` = theo Admin) |
+| `--v1-device-limit` | `V1_DEVICE_LIMIT` | Giới hạn số thiết bị mỗi user v1 (mặc định `0` = theo Admin) |
 | `--v1-dyn-*` | `V1_DYN_LIMIT` / `WARN` / `SPEED` / `DURATION` | Cấu hình `DynamicSpeedConfig` phạt user kéo nặng liên tục trên v1 |
 | `--cf-email` | `CF_EMAIL` | Email Cloudflare (chỉ cần khi `CertMode=dns`) |
 | `--cf-key` | `CF_API_KEY` | Cloudflare Global API Key (chỉ cần khi `CertMode=dns`) |
 
-Các lệnh hành động hỗ trợ: `all`, `v3`, `v1`, `config-v3`, `config-v1`, `optimize-net`, `status`, `uninstall-v1`, `--help`.
+Các lệnh hành động hỗ trợ: `all`, `v3`, `v1`, `config-v3`, `config-v1`, `optimize-net`, `adblock`, `status`, `uninstall-v1`, `--help`.
 
 ---
 

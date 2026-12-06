@@ -133,6 +133,267 @@ optimize_network() {
     echo -e "    TCP Notsent Lowat      : ${cyan}16384 (giảm bufferbloat/ping)${plain}"
 }
 
+LOYALSOLDIER_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+LOYALSOLDIER_GEOIP_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+HOSTSVN_DOMAIN_URL="https://raw.githubusercontent.com/bigdargon/hostsVN/master/option/domain-VN.txt"
+
+build_adblock_route_json() {
+    local output_file="$1"
+    local hostsvn_file="$2"
+    local tmp_domains="/tmp/adblock_domains_$$.txt"
+
+    cat <<'EOF' > "$tmp_domains"
+geosite:category-ads-all
+domain:doubleclick.net
+domain:googleadservices.com
+domain:googlesyndication.com
+domain:adservice.google.com
+domain:pagead2.googlesyndication.com
+domain:tpc.googlesyndication.com
+domain:s0.2mdn.net
+domain:ads.youtube.com
+domain:an.facebook.com
+domain:ads.facebook.com
+domain:ad.facebook.com
+domain:pixel.facebook.com
+domain:analytics.facebook.com
+domain:ads.instagram.com
+domain:ads.tiktok.com
+domain:ads-sg.tiktok.com
+domain:analytics.tiktok.com
+domain:ads-api.tiktok.com
+domain:log.byteoversea.com
+domain:pangolin-sdk-toutiao.com
+domain:pangle.io
+EOF
+
+    if [[ -n "$hostsvn_file" && -s "$hostsvn_file" ]]; then
+        tr -d '\r' < "$hostsvn_file" \
+            | sed 's/#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | grep -E '^[a-zA-Z0-9]([a-zA-Z0-9-]*\.)+[a-zA-Z]{2,}$' \
+            | sed 's/^/domain:/' >> "$tmp_domains"
+    fi
+
+    local dedup_domains="/tmp/adblock_domains_dedup_$$.txt"
+    awk '!seen[$0]++' "$tmp_domains" > "$dedup_domains"
+
+    {
+        cat <<'EOF'
+{
+  "domainStrategy": "AsIs",
+  "rules": [
+    {
+      "type": "field",
+      "outboundTag": "block",
+      "domain": [
+EOF
+        awk 'NR>1 { printf ",\n" } { printf "        \"%s\"", $0 } END { if (NR>0) printf "\n" }' "$dedup_domains"
+        cat <<'EOF'
+      ]
+    },
+    {
+      "type": "field",
+      "outboundTag": "block",
+      "protocol": [
+        "bittorrent"
+      ]
+    },
+    {
+      "type": "field",
+      "outboundTag": "block",
+      "ip": [
+        "geoip:private"
+      ]
+    },
+    {
+      "type": "field",
+      "outboundTag": "IPv4_out",
+      "network": "udp,tcp"
+    }
+  ]
+}
+EOF
+    } > "$output_file"
+
+    ADBLOCK_RULE_COUNT=$(wc -l < "$dedup_domains" | tr -d ' ')
+    rm -f "$tmp_domains" "$dedup_domains"
+
+    if command -v jq >/dev/null 2>&1; then
+        jq empty "$output_file" >/dev/null 2>&1 || return 1
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -m json.tool "$output_file" >/dev/null 2>&1 || return 1
+    fi
+    return 0
+}
+
+write_adblock_outbound_json() {
+    local output_file="$1"
+    cat <<'EOF' > "$output_file"
+[
+  {
+    "tag": "IPv4_out",
+    "protocol": "freedom",
+    "settings": {}
+  },
+  {
+    "tag": "block",
+    "protocol": "blackhole",
+    "settings": {
+      "response": {
+        "type": "none"
+      }
+    }
+  }
+]
+EOF
+}
+
+enable_adblock_in_yaml() {
+    local config_file="$1"
+    local route_file="$2"
+    local outbound_file="$3"
+
+    [[ ! -f "$config_file" ]] && return 0
+
+    cp -f "$config_file" "${config_file}.adblock.bak"
+
+    local tmp_yaml="${config_file}.tmp.$$"
+    awk -v route_path="$route_file" -v outbound_path="$outbound_file" '
+        BEGIN { has_route=0; has_outbound=0 }
+        /^[[:space:]]*#?[[:space:]]*RouteConfigPath:/ {
+            print "RouteConfigPath: " route_path
+            has_route=1
+            next
+        }
+        /^[[:space:]]*#?[[:space:]]*OutboundConfigPath:/ {
+            print "OutboundConfigPath: " outbound_path
+            has_outbound=1
+            next
+        }
+        /^[[:space:]]*DisableSniffing:[[:space:]]*true/ {
+            sub(/true/, "false")
+            print
+            next
+        }
+        { print }
+        END {
+            # handled below if missing
+        }
+    ' "$config_file" > "$tmp_yaml"
+
+    if ! grep -q '^RouteConfigPath:' "$tmp_yaml" || ! grep -q '^OutboundConfigPath:' "$tmp_yaml"; then
+        local tmp_yaml2="${config_file}.tmp2.$$"
+        {
+            grep -q '^RouteConfigPath:' "$tmp_yaml" || echo "RouteConfigPath: ${route_file}"
+            grep -q '^OutboundConfigPath:' "$tmp_yaml" || echo "OutboundConfigPath: ${outbound_file}"
+            cat "$tmp_yaml"
+        } > "$tmp_yaml2"
+        mv -f "$tmp_yaml2" "$tmp_yaml"
+    fi
+
+    mv -f "$tmp_yaml" "$config_file"
+}
+
+setup_adblock() {
+    echo ""
+    echo -e "${green}=== CÀI ĐẶT / CẬP NHẬT CHẶN QUẢNG CÁO (Loyalsoldier + hostsVN) ===${plain}"
+
+    local has_v3=0 has_v1=0
+    [[ -d "$V3_CONFIG_DIR" || -d "$V3_BIN_DIR" ]] && has_v3=1
+    [[ -d "$V1_CONFIG_DIR" || -d "$V1_BIN_DIR" ]] && has_v1=1
+
+    if [[ $has_v3 -eq 0 && $has_v1 -eq 0 ]]; then
+        echo -e "${yellow}[!] Chưa phát hiện Aiko-Server v3 hoặc v1 nào trên VPS.${plain}"
+        return 1
+    fi
+
+    local work_dir="/tmp/aiko_adblock_$$"
+    mkdir -p "$work_dir"
+
+    echo -e "${cyan}[*] Đang tải geosite.dat nâng cao từ Loyalsoldier/v2ray-rules-dat...${plain}"
+    if ! wget -q --no-check-certificate -O "${work_dir}/geosite.dat" "$LOYALSOLDIER_GEOSITE_URL"; then
+        echo -e "${red}Tải geosite.dat từ Loyalsoldier thất bại.${plain}"
+        rm -rf "$work_dir"
+        return 1
+    fi
+
+    echo -e "${cyan}[*] Đang tải geoip.dat từ Loyalsoldier/v2ray-rules-dat...${plain}"
+    wget -q --no-check-certificate -O "${work_dir}/geoip.dat" "$LOYALSOLDIER_GEOIP_URL" || true
+
+    echo -e "${cyan}[*] Đang tải danh sách quảng cáo Việt Nam từ bigdargon/hostsVN...${plain}"
+    if ! wget -q --no-check-certificate -O "${work_dir}/hostsVN-domain.txt" "$HOSTSVN_DOMAIN_URL"; then
+        echo -e "${yellow}[!] Không tải được hostsVN, tiếp tục với Loyalsoldier category-ads-all + danh sách YT/FB/TikTok.${plain}"
+        rm -f "${work_dir}/hostsVN-domain.txt"
+    fi
+
+    if ! build_adblock_route_json "${work_dir}/route.json" "${work_dir}/hostsVN-domain.txt"; then
+        echo -e "${red}Tạo file route.json thất bại (JSON không hợp lệ).${plain}"
+        rm -rf "$work_dir"
+        return 1
+    fi
+    write_adblock_outbound_json "${work_dir}/custom_outbound.json"
+
+    if [[ $has_v3 -eq 1 ]]; then
+        mkdir -p "$V3_CONFIG_DIR"
+        cp -f "${work_dir}/geosite.dat" "${V3_CONFIG_DIR}/geosite.dat"
+        [[ -d "$V3_BIN_DIR" ]] && cp -f "${work_dir}/geosite.dat" "${V3_BIN_DIR}/geosite.dat"
+        if [[ -s "${work_dir}/geoip.dat" ]]; then
+            cp -f "${work_dir}/geoip.dat" "${V3_CONFIG_DIR}/geoip.dat"
+            [[ -d "$V3_BIN_DIR" ]] && cp -f "${work_dir}/geoip.dat" "${V3_BIN_DIR}/geoip.dat"
+        fi
+        [[ -f "${V3_CONFIG_DIR}/route.json" ]] && cp -f "${V3_CONFIG_DIR}/route.json" "${V3_CONFIG_DIR}/route.json.bak"
+        [[ -f "${V3_CONFIG_DIR}/custom_outbound.json" ]] && cp -f "${V3_CONFIG_DIR}/custom_outbound.json" "${V3_CONFIG_DIR}/custom_outbound.json.bak"
+        cp -f "${work_dir}/route.json" "${V3_CONFIG_DIR}/route.json"
+        cp -f "${work_dir}/custom_outbound.json" "${V3_CONFIG_DIR}/custom_outbound.json"
+        enable_adblock_in_yaml "$V3_CONFIG_FILE" "${V3_CONFIG_DIR}/route.json" "${V3_CONFIG_DIR}/custom_outbound.json"
+        if [[ -f "$V3_SERVICE_FILE" ]]; then
+            systemctl restart "$V3_SERVICE" 2>/dev/null || true
+            sleep 1
+            if [[ "$(systemctl is-active "$V3_SERVICE" 2>/dev/null)" == "active" ]]; then
+                echo -e "${green}[✓] Đã bật chặn quảng cáo cho Web mới v3 (${V3_SERVICE}).${plain}"
+            else
+                echo -e "${red}[!] ${V3_SERVICE} gặp lỗi sau khi bật chặn quảng cáo. Kiểm tra: aiko-server log${plain}"
+            fi
+        fi
+    fi
+
+    if [[ $has_v1 -eq 1 ]]; then
+        mkdir -p "$V1_CONFIG_DIR"
+        cp -f "${work_dir}/geosite.dat" "${V1_CONFIG_DIR}/geosite.dat"
+        [[ -d "$V1_BIN_DIR" ]] && cp -f "${work_dir}/geosite.dat" "${V1_BIN_DIR}/geosite.dat"
+        if [[ -s "${work_dir}/geoip.dat" ]]; then
+            cp -f "${work_dir}/geoip.dat" "${V1_CONFIG_DIR}/geoip.dat"
+            [[ -d "$V1_BIN_DIR" ]] && cp -f "${work_dir}/geoip.dat" "${V1_BIN_DIR}/geoip.dat"
+        fi
+        [[ -f "${V1_CONFIG_DIR}/route.json" ]] && cp -f "${V1_CONFIG_DIR}/route.json" "${V1_CONFIG_DIR}/route.json.bak"
+        [[ -f "${V1_CONFIG_DIR}/custom_outbound.json" ]] && cp -f "${V1_CONFIG_DIR}/custom_outbound.json" "${V1_CONFIG_DIR}/custom_outbound.json.bak"
+        cp -f "${work_dir}/route.json" "${V1_CONFIG_DIR}/route.json"
+        cp -f "${work_dir}/custom_outbound.json" "${V1_CONFIG_DIR}/custom_outbound.json"
+        enable_adblock_in_yaml "$V1_CONFIG_FILE" "${V1_CONFIG_DIR}/route.json" "${V1_CONFIG_DIR}/custom_outbound.json"
+        if [[ -f "$V1_SERVICE_FILE" ]]; then
+            systemctl restart "$V1_SERVICE" 2>/dev/null || true
+            sleep 1
+            if [[ "$(systemctl is-active "$V1_SERVICE" 2>/dev/null)" == "active" ]]; then
+                echo -e "${green}[✓] Đã bật chặn quảng cáo cho Web cũ v1 (${V1_SERVICE}).${plain}"
+            else
+                echo -e "${red}[!] ${V1_SERVICE} gặp lỗi sau khi bật chặn quảng cáo. Kiểm tra: aiko-server-v1 log${plain}"
+            fi
+        fi
+    fi
+
+    rm -rf "$work_dir"
+    echo -e "${cyan}[i] Tổng rule domain chặn: ${ADBLOCK_RULE_COUNT} mục (gồm geosite:category-ads-all + hostsVN + YT/FB/TikTok ad-tracking + BitTorrent).${plain}"
+    echo -e "${yellow}[i] Lưu ý:${plain} Chặn qua VPN/Xray chặn tốt quảng cáo web, app, mạng quảng cáo VN và tracker YT/FB. Quảng cáo video chèn chung luồng YouTube (googlevideo.com) hoặc bài Sponsored trong app Facebook không thể chặn 100% ở tầng server nếu không muốn hỏng xem video/app."
+    return 0
+}
+
+maybe_setup_adblock() {
+    local flag="${ENABLE_ADBLOCK:-0}"
+    if [[ "$flag" == "1" || "$flag" == "true" || "$flag" == "yes" ]]; then
+        setup_adblock
+    fi
+}
+
 normalize_host_no_scheme() {
     local host="$1"
     host="${host#http://}"
@@ -1318,8 +1579,12 @@ show_both_status() {
         s1="${yellow}Đã dừng${plain}"
     fi
 
-    echo -e "1. Web mới v3 (${V3_SERVICE}):    ${s3} | Config: /etc/Aiko-Server/aiko.yml | Lệnh: aiko-server"
-    echo -e "2. Web cũ v1  (${V1_SERVICE}): ${s1} | Config: ${V1_CONFIG_FILE} | Lệnh: aiko-server-v1"
+    local ab3="${yellow}Chưa bật${plain}" ab1="${yellow}Chưa bật${plain}"
+    [[ -f "$V3_CONFIG_FILE" ]] && grep -q '^RouteConfigPath:.*route\.json' "$V3_CONFIG_FILE" && ab3="${green}Đã bật${plain}"
+    [[ -f "$V1_CONFIG_FILE" ]] && grep -q '^RouteConfigPath:.*route\.json' "$V1_CONFIG_FILE" && ab1="${green}Đã bật${plain}"
+
+    echo -e "1. Web mới v3 (${V3_SERVICE}):    ${s3} | AdBlock: ${ab3} | Config: /etc/Aiko-Server/aiko.yml | Lệnh: aiko-server"
+    echo -e "2. Web cũ v1  (${V1_SERVICE}): ${s1} | AdBlock: ${ab1} | Config: ${V1_CONFIG_FILE} | Lệnh: aiko-server-v1"
     echo -e "3. TCP Congestion / Qdisc: $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo unknown) / $(sysctl -n net.core.default_qdisc 2>/dev/null || echo unknown)"
     echo ""
     echo -e "${cyan}--- Các cổng (Port) đang mở trên VPS ---${plain}"
@@ -1359,6 +1624,7 @@ install_all() {
     install_v3_dvs || echo -e "${yellow}[!] Bước cài Web mới v3 gặp lỗi, tiếp tục cài Web cũ v1...${plain}"
     install_v1_binary || return 1
     configure_v1_nodes || return 1
+    maybe_setup_adblock
     show_both_status
 }
 
@@ -1367,12 +1633,13 @@ install_v1_only() {
     maybe_optimize_network
     install_v1_binary || return 1
     configure_v1_nodes || return 1
+    maybe_setup_adblock
     show_both_status
 }
 
 show_cli_help() {
     cat <<'HELP_EOF'
-Cách dùng: bash install.sh [all|v3|v1|config-v3|config-v1|optimize-net|status|uninstall-v1] [TÙY CHỌN]
+Cách dùng: bash install.sh [all|v3|v1|config-v3|config-v1|optimize-net|adblock|status|uninstall-v1] [TÙY CHỌN]
 
 Tùy chọn cho Web mới (v3):
   --v3-host <domain>            Domain/URL Web mới v3 (env: DVSapiHost)
@@ -1399,8 +1666,9 @@ Tùy chọn cho Web cũ (v1):
   --v1-dyn-speed <Mbps>         Tốc độ khi bị phạt DynamicSpeed (env: V1_DYN_SPEED, mặc định 0)
   --v1-dyn-duration <phút>      Thời gian phạt DynamicSpeed tính bằng phút (env: V1_DYN_DURATION, mặc định 0)
 
-Tùy chọn mạng & chung:
+Tùy chọn mạng, chặn quảng cáo & chung:
   --optimize-net                Tự bật BBR + FQ + tối ưu sysctl TCP ngay khi cài (env: OPTIMIZE_NET=1)
+  --adblock                     Tự bật chặn quảng cáo (Loyalsoldier + hostsVN + YT/FB/TikTok ads) (env: ENABLE_ADBLOCK=1)
   --cf-email <email>            Cloudflare Email khi CertMode=dns (env: CF_EMAIL)
   --cf-key <api_key>            Cloudflare Global API Key khi CertMode=dns (env: CF_API_KEY)
   --repo-raw-base <url>         URL raw GitHub repo (env: REPO_RAW_BASE)
@@ -1419,20 +1687,22 @@ show_menu() {
     echo "  4. Cấu hình lại Node & Cert cho Web mới (v3)"
     echo "  5. Cấu hình lại Node & SpeedLimit cho Web cũ (v1)"
     echo "  6. Tối ưu mạng VPS (BBR + FQ + TCP Tuning)"
-    echo "  7. Kiểm tra trạng thái & Port cả 2 service"
-    echo "  8. Gỡ cài đặt Web cũ (v1)"
+    echo "  7. Bật / Cập nhật chặn quảng cáo (Loyalsoldier + hostsVN)"
+    echo "  8. Kiểm tra trạng thái & Port cả 2 service"
+    echo "  9. Gỡ cài đặt Web cũ (v1)"
     echo "  0. Thoát"
     echo "----------------------------------------------------"
-    read -rp "Nhập lựa chọn [0-8]: " menu_choice
+    read -rp "Nhập lựa chọn [0-9]: " menu_choice
     case "$menu_choice" in
         1) install_all ;;
-        2) install_base && maybe_optimize_network && install_v3_dvs && show_both_status ;;
+        2) install_base && maybe_optimize_network && install_v3_dvs && maybe_setup_adblock && show_both_status ;;
         3) install_v1_only ;;
-        4) configure_v3_nodes && show_both_status ;;
-        5) configure_v1_nodes && show_both_status ;;
+        4) configure_v3_nodes && maybe_setup_adblock && show_both_status ;;
+        5) configure_v1_nodes && maybe_setup_adblock && show_both_status ;;
         6) optimize_network ;;
-        7) show_both_status ;;
-        8) uninstall_v1 ;;
+        7) setup_adblock && show_both_status ;;
+        8) show_both_status ;;
+        9) uninstall_v1 ;;
         0) exit 0 ;;
         *) echo -e "${red}Lựa chọn không hợp lệ.${plain}"; exit 1 ;;
     esac
@@ -1442,11 +1712,12 @@ ACTION=""
 HAS_FLAGS=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        all|v3|v1|config-v3|config-v1|optimize-net|status|uninstall-v1)
+        all|v3|v1|config-v3|config-v1|optimize-net|adblock|status|uninstall-v1)
             ACTION="$1"
             shift
             ;;
         --optimize-net)   OPTIMIZE_NET="1"; HAS_FLAGS=1; shift ;;
+        --adblock)        ENABLE_ADBLOCK="1"; HAS_FLAGS=1; shift ;;
         --v3-host)        [[ $# -lt 2 ]] && echo -e "${red}Thiếu giá trị cho $1${plain}" && exit 1; DVSapiHost="$2"; HAS_FLAGS=1; shift 2 ;;
         --v3-key)         [[ $# -lt 2 ]] && echo -e "${red}Thiếu giá trị cho $1${plain}" && exit 1; DVSapiKey="$2"; HAS_FLAGS=1; shift 2 ;;
         --v3-node)        [[ $# -lt 2 ]] && echo -e "${red}Thiếu giá trị cho $1${plain}" && exit 1; V3_NODE_ID="$2"; HAS_FLAGS=1; shift 2 ;;
@@ -1494,11 +1765,12 @@ fi
 if [[ -n "$ACTION" ]]; then
     case "$ACTION" in
         "all") install_all ;;
-        "v3") install_base && maybe_optimize_network && install_v3_dvs && show_both_status ;;
+        "v3") install_base && maybe_optimize_network && install_v3_dvs && maybe_setup_adblock && show_both_status ;;
         "v1") install_v1_only ;;
-        "config-v3") configure_v3_nodes && show_both_status ;;
-        "config-v1") configure_v1_nodes && show_both_status ;;
+        "config-v3") configure_v3_nodes && maybe_setup_adblock && show_both_status ;;
+        "config-v1") configure_v1_nodes && maybe_setup_adblock && show_both_status ;;
         "optimize-net") optimize_network ;;
+        "adblock") setup_adblock && show_both_status ;;
         "status") show_both_status ;;
         "uninstall-v1") uninstall_v1 ;;
     esac
